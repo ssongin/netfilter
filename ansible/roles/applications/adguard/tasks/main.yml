@@ -1,0 +1,155 @@
+---
+- name: Validate AdGuard configuration
+  ansible.builtin.assert:
+    that:
+      - netfilter_adguard_drift_policy in ["reconcile", "report", "ignore"]
+      - netfilter_adguard_image | length > 0
+
+- name: Check Docker availability
+  ansible.builtin.command: docker info
+  changed_when: false
+
+- name: Create AdGuard directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - /opt/netfilter/adguard
+    - /var/lib/netfilter/adguard
+    - /var/lib/netfilter/adguard/work
+    - /var/lib/netfilter/adguard/conf
+
+- name: Reconcile AdGuard Compose configuration
+  when: netfilter_adguard_drift_policy == "reconcile"
+  block:
+    - name: Save timestamped AdGuard Compose rollback
+      ansible.builtin.include_tasks: ../../../tasks/managed_config_rollback.yml
+      vars:
+        netfilter_rollback_source: /opt/netfilter/adguard/docker-compose.yml
+        netfilter_rollback_app: adguard
+        netfilter_rollback_name: docker-compose.yml
+
+    - name: Reconcile AdGuard Compose configuration
+      ansible.builtin.template:
+        src: docker-compose.yml.j2
+        dest: /opt/netfilter/adguard/docker-compose.yml
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Mark AdGuard configuration as Netfilter-owned
+  ansible.builtin.copy:
+    dest: /var/lib/netfilter/adguard/.netfilter-managed
+    content: "adguard\n"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Deploy AdGuard Compose project
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/adguard
+    state: present
+  when: netfilter_adguard_drift_policy == "reconcile"
+
+- name: Check AdGuard Compose drift
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/netfilter/adguard/docker-compose.yml
+    owner: root
+    group: root
+    mode: "0600"
+  check_mode: true
+  register: netfilter_adguard_compose_drift
+  when: netfilter_adguard_drift_policy == "report"
+
+- name: Report AdGuard Compose drift
+  ansible.builtin.debug:
+    msg: "AdGuard Compose configuration differs from the role-managed configuration."
+  when:
+    - netfilter_adguard_drift_policy == "report"
+    - netfilter_adguard_compose_drift is changed
+
+- name: Check for existing AdGuard Compose configuration
+  ansible.builtin.stat:
+    path: /opt/netfilter/adguard/docker-compose.yml
+  register: netfilter_adguard_compose_existing
+  when: netfilter_adguard_drift_policy == "ignore"
+
+- name: Deploy existing AdGuard Compose project when ownership is ignored
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/adguard
+    state: present
+  when:
+    - netfilter_adguard_drift_policy == "ignore"
+    - netfilter_adguard_compose_existing.stat.exists
+
+- name: Wait for AdGuard web interface
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ netfilter_adguard_web_port }}"
+    timeout: 60
+
+- name: Reconcile default AdGuard DNS rewrites
+  when: netfilter_adguard_drift_policy == "reconcile"
+  block:
+    - name: Check AdGuard persistent configuration
+      ansible.builtin.stat:
+        path: /var/lib/netfilter/adguard/conf/AdGuardHome.yaml
+      register: netfilter_adguard_config
+
+    - name: Read AdGuard persistent configuration
+      ansible.builtin.slurp:
+        src: /var/lib/netfilter/adguard/conf/AdGuardHome.yaml
+      register: netfilter_adguard_config_content
+      when: netfilter_adguard_config.stat.exists
+
+    - name: Parse AdGuard persistent configuration
+      ansible.builtin.set_fact:
+        netfilter_adguard_config_parsed: "{{ netfilter_adguard_config_content.content | b64decode | from_yaml }}"
+      when: netfilter_adguard_config.stat.exists
+
+    - name: Build AdGuard persistent configuration with DNS rewrites
+      ansible.builtin.set_fact:
+        netfilter_adguard_config_updated: >-
+          {{
+            netfilter_adguard_config_parsed
+            | combine(
+                {
+                  'dns': (
+                    netfilter_adguard_config_parsed.dns | default({})
+                    | combine({'rewrites': netfilter_adguard_dns_rewrites}, recursive=true)
+                  )
+                },
+                recursive=true
+              )
+          }}
+      when: netfilter_adguard_config.stat.exists
+
+    - name: Save timestamped AdGuard configuration rollback
+      ansible.builtin.include_tasks: ../../../tasks/managed_config_rollback.yml
+      vars:
+        netfilter_rollback_source: /var/lib/netfilter/adguard/conf/AdGuardHome.yaml
+        netfilter_rollback_app: adguard
+        netfilter_rollback_name: AdGuardHome.yaml
+      when: netfilter_adguard_config.stat.exists
+
+    - name: Write AdGuard persistent configuration DNS rewrites
+      ansible.builtin.copy:
+        dest: /var/lib/netfilter/adguard/conf/AdGuardHome.yaml
+        content: "{{ netfilter_adguard_config_updated | to_nice_yaml(indent=2, sort_keys=false) }}"
+        owner: root
+        group: root
+        mode: "0600"
+      when: netfilter_adguard_config.stat.exists
+      register: netfilter_adguard_dns_rewrites_changed
+
+    - name: Restart AdGuard after DNS rewrite reconciliation
+      community.docker.docker_compose_v2:
+        project_src: /opt/netfilter/adguard
+        state: restarted
+      when:
+        - netfilter_adguard_config.stat.exists
+        - netfilter_adguard_dns_rewrites_changed is changed

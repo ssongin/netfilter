@@ -1,0 +1,30 @@
+---
+netfilter_docker_distribution: ""
+netfilter_docker_codename: "{{ ansible_facts.distribution_release }}"
+netfilter_docker_pins:
+  debian:
+    bullseye:
+      docker_ce: "5:29.8.0-1~debian.11~bullseye"
+      docker_ce_cli: "5:29.8.0-1~debian.11~bullseye"
+      compose: "5.5.1-1~debian.11~bullseye"
+      containerd: "2.3.4-2~debian.11~bullseye"
+      buildx: "0.37.0-1~debian.11~bullseye"
+    bookworm:
+      docker_ce: "5:29.9.3-1~debian.12~bookworm"
+      docker_ce_cli: "5:29.9.3-1~debian.12~bookworm"
+      compose: "5.8.1-1~debian.12~bookworm"
+      containerd: "2.4.3-1~debian.12~bookworm"
+      buildx: "0.39.1-1~debian.12~bookworm"
+  ubuntu:
+    jammy:
+      docker_ce: "5:29.9.3-1~ubuntu.22.04~jammy"
+      docker_ce_cli: "5:29.9.3-1~ubuntu.22.04~jammy"
+      compose: "5.8.1-1~ubuntu.22.04~jammy"
+      containerd: "2.4.3-1~ubuntu.22.04~jammy"
+      buildx: "0.39.1-1~ubuntu.22.04~jammy"
+    noble:
+      docker_ce: "5:29.9.3-1~ubuntu.24.04~noble"
+      docker_ce_cli: "5:29.9.3-1~ubuntu.24.04~noble"
+      compose: "5.8.1-1~ubuntu.24.04~noble"
+      containerd: "2.4.3-1~ubuntu.24.04~noble"
+      buildx: "0.39.1-1~ubuntu.24.04~noble"

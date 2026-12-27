@@ -1,0 +1,15 @@
+site_name: Netfilter
+theme:
+  name: material
+docs_dir: docs
+nav:
+  - Home: index.md
+  - Controller setup: controller/setup.md
+  - Configuration: configuration/inventory.md
+  - M3 applications: applications/m3.md
+  - Caddy reverse proxy: applications/caddy.md
+  - M4 lifecycle: applications/m4.md
+  - M5 backup and restore: applications/m5.md
+  - Operations:
+      - Testing status: operations/testing.md
+      - Troubleshooting: operations/troubleshooting.md

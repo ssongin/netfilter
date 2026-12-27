@@ -1,0 +1,77 @@
+---
+- name: Validate wg-portal configuration
+  ansible.builtin.assert:
+    that:
+      - netfilter_wireguard_drift_policy in ["reconcile", "report", "ignore"]
+      - netfilter_wg_portal_admin_user | length > 0
+      - netfilter_wg_portal_admin_password is defined
+      - netfilter_wg_portal_admin_password | length >= 16
+      - netfilter_wg_portal_session_secret is defined
+      - netfilter_wg_portal_session_secret | length >= 32
+      - netfilter_wg_portal_csrf_secret is defined
+      - netfilter_wg_portal_csrf_secret | length >= 32
+    fail_msg: "wg-portal requires Vault variables netfilter_wg_portal_admin_password, netfilter_wg_portal_session_secret and netfilter_wg_portal_csrf_secret."
+  no_log: true
+
+- name: Stop native wg-quick deployment before portal migration
+  ansible.builtin.systemd:
+    name: "wg-quick@{{ netfilter_wireguard_interface }}"
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: Create wg-portal directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - /opt/netfilter/wg-portal
+    - /opt/netfilter/wg-portal/config
+    - /var/lib/netfilter/wg-portal
+
+- name: Create WireGuard configuration directory
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Write wg-portal configuration
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: /opt/netfilter/wg-portal/config/config.yml
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Write wg-portal Compose configuration
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/netfilter/wg-portal/docker-compose.yml
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Deploy wg-portal Compose project
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/wg-portal
+    state: present
+
+- name: Mark WireGuard as Netfilter-owned
+  ansible.builtin.copy:
+    dest: /var/lib/netfilter/wireguard/.netfilter-managed
+    content: "wireguard\n"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Wait for wg-portal web interface
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ netfilter_wg_portal_web_port }}"
+    timeout: 60

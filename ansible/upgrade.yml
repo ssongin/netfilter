@@ -1,0 +1,87 @@
+---
+- name: Upgrade selected Netfilter applications
+  hosts: all
+  gather_facts: true
+  become: true
+  vars_files:
+    - applications.yml
+  vars:
+    netfilter_upgrade_confirm: false
+  tasks:
+    - name: Require explicit upgrade confirmation
+      ansible.builtin.assert:
+        that:
+          - netfilter_upgrade_confirm | bool
+        fail_msg: "Set netfilter_upgrade_confirm=true to authorize an application upgrade."
+
+    - name: Reset application upgrade failures
+      ansible.builtin.set_fact:
+        netfilter_app_failures: []
+
+    - name: Upgrade AdGuard
+      when: "'adguard' in (netfilter_applications | default([]))"
+      block:
+        - name: Require explicit pinned AdGuard upgrade image
+          ansible.builtin.assert:
+            that:
+              - netfilter_adguard_upgrade_image is defined
+              - netfilter_adguard_upgrade_image | length > 0
+              - "'latest' not in (netfilter_adguard_upgrade_image | lower)"
+              - "'@sha256:' in netfilter_adguard_upgrade_image"
+
+        - name: Run AdGuard upgrade role
+          ansible.builtin.include_role:
+            name: applications/adguard
+          vars:
+            netfilter_adguard_image: "{{ netfilter_adguard_upgrade_image }}"
+      rescue:
+        - name: Record AdGuard upgrade failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['adguard'] }}"
+
+    - name: Upgrade WireGuard
+      when: "'wireguard' in (netfilter_applications | default([]))"
+      block:
+        - name: Require explicit pinned WireGuard package specifications
+          ansible.builtin.assert:
+            that:
+              - netfilter_wireguard_upgrade_package_pins | default([]) | length > 0
+
+        - name: Run WireGuard upgrade role
+          ansible.builtin.include_role:
+            name: applications/wireguard
+          vars:
+            netfilter_wireguard_package_pins: "{{ netfilter_wireguard_upgrade_package_pins }}"
+      rescue:
+        - name: Record WireGuard upgrade failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['wireguard'] }}"
+
+    - name: Upgrade Cockpit
+      when: "'cockpit' in (netfilter_applications | default([]))"
+      block:
+        - name: Require explicit pinned Cockpit package specifications
+          ansible.builtin.assert:
+            that:
+              - netfilter_cockpit_upgrade_package_pins | default([]) | length > 0
+
+        - name: Run Cockpit upgrade role
+          ansible.builtin.include_role:
+            name: applications/cockpit
+          vars:
+            netfilter_cockpit_package_pins: "{{ netfilter_cockpit_upgrade_package_pins }}"
+      rescue:
+        - name: Record Cockpit upgrade failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['cockpit'] }}"
+
+    - name: Report application upgrade failures
+      ansible.builtin.debug:
+        msg: "Netfilter application upgrade failures: {{ netfilter_app_failures | join(', ') }}"
+      when: netfilter_app_failures | length > 0
+
+    - name: Fail run when application upgrade failed
+      ansible.builtin.assert:
+        that:
+          - netfilter_app_failures | length == 0
+        fail_msg: "Application upgrade failures: {{ netfilter_app_failures | join(', ') }}"

@@ -1,0 +1,68 @@
+---
+- name: Validate Caddy configuration
+  ansible.builtin.assert:
+    that:
+      - netfilter_caddy_drift_policy in ["reconcile", "report", "ignore"]
+      - netfilter_caddy_domain | length > 0
+      - netfilter_caddy_cockpit_domain | length > 0
+      - netfilter_caddy_adguard_domain | length > 0
+      - netfilter_caddy_wireguard_domain | length > 0
+
+- name: Create Caddy directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - /opt/netfilter/caddy
+    - /var/lib/netfilter/caddy
+    - /var/lib/netfilter/caddy/data
+    - /var/lib/netfilter/caddy/config
+
+- name: Reconcile Caddy configuration
+  when: netfilter_caddy_drift_policy == "reconcile"
+  block:
+    - name: Write Caddyfile
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: /opt/netfilter/caddy/Caddyfile
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Write Caddy Compose configuration
+      ansible.builtin.template:
+        src: docker-compose.yml.j2
+        dest: /opt/netfilter/caddy/docker-compose.yml
+        owner: root
+        group: root
+        mode: "0644"
+
+- name: Deploy Caddy Compose project
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/caddy
+  when:
+    - netfilter_caddy_drift_policy != "report"
+
+- name: Check Caddy configuration drift
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /opt/netfilter/caddy/Caddyfile
+  check_mode: true
+  register: netfilter_caddy_drift
+  when: netfilter_caddy_drift_policy == "report"
+
+- name: Report Caddy configuration drift
+  ansible.builtin.debug:
+    msg: "Caddy configuration differs from the role-managed Caddyfile."
+  when:
+    - netfilter_caddy_drift_policy == "report"
+    - netfilter_caddy_drift is changed
+
+- name: Wait for Caddy HTTPS listener
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 443
+    timeout: 30

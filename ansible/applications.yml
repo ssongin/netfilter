@@ -1,0 +1,12 @@
+---
+adguard:
+  dependencies:
+    - docker
+wireguard:
+  dependencies:
+    - docker
+cockpit:
+  dependencies: []
+caddy:
+  dependencies:
+    - docker

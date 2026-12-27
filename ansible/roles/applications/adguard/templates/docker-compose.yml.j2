@@ -1,0 +1,13 @@
+services:
+  adguardhome:
+    image: "{{ netfilter_adguard_image }}"
+    container_name: netfilter-adguard
+    restart: unless-stopped
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "{{ netfilter_adguard_host_http_port }}:80/tcp"
+      - "3000:3000/tcp"
+    volumes:
+      - /var/lib/netfilter/adguard/work:/opt/adguardhome/work
+      - /var/lib/netfilter/adguard/conf:/opt/adguardhome/conf

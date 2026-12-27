@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://netfilter.local/schemas/inventory.schema.json",
+  "type": "object",
+  "required": ["all"],
+  "properties": {
+    "all": {
+      "type": "object",
+      "required": ["hosts"],
+      "properties": {
+        "vars": {
+          "type": "object",
+          "properties": {
+            "netfilter_config_version": {
+              "$ref": "https://netfilter.local/schemas/base.schema.json#/$defs/configVersion"
+            }
+          }
+        },
+        "hosts": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "ansible_host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ansible_user": {
+                "type": "string",
+                "minLength": 1
+              },
+              "netfilter_applications": {
+                "$ref": "https://netfilter.local/schemas/base.schema.json#/$defs/applications"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true
+}

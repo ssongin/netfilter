@@ -1,0 +1,19 @@
+{{ netfilter_caddy_cockpit_domain }} {
+	tls internal
+	reverse_proxy {{ netfilter_caddy_cockpit_upstream }} {
+		transport http {
+			tls
+			tls_insecure_skip_verify
+		}
+	}
+}
+
+{{ netfilter_caddy_adguard_domain }} {
+	tls internal
+	reverse_proxy {{ netfilter_caddy_adguard_upstream }}
+}
+
+{{ netfilter_caddy_wireguard_domain }} {
+	tls internal
+	reverse_proxy {{ netfilter_caddy_wireguard_upstream }}
+}

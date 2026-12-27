@@ -1,0 +1,10 @@
+ansible_public_key: ssh-ed25519 AAAA netfilter
+ansible_private_key: |-
+  -----BEGIN OPENSSH PRIVATE KEY-----
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  -----END OPENSSH PRIVATE KEY-----
+ansible_private_key_passphrase: my_passphrase
+
+netfilter_wg_portal_admin_password: "<16+ character password>"
+netfilter_wg_portal_session_secret: "<32+ character random secret>"
+netfilter_wg_portal_csrf_secret: "<32+ character random secret>"

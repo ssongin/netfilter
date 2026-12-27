@@ -1,0 +1,13 @@
+---
+- name: Provision Netfilter host prerequisites
+  hosts: all
+  gather_facts: true
+  become: true
+  vars_files:
+    - applications.yml
+  roles:
+    - role: common
+    - role: docker
+      when:
+        - (netfilter_applications | default([]) | intersect(['adguard', 'caddy', 'wireguard']) | length > 0)
+    - role: firewall

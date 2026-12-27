@@ -1,0 +1,24 @@
+---
+- name: Check WireGuard Netfilter ownership
+  ansible.builtin.stat:
+    path: /var/lib/netfilter/wireguard/.netfilter-managed
+  register: netfilter_wireguard_owned
+
+- name: Refuse removal of an unmanaged WireGuard installation
+  ansible.builtin.assert:
+    that:
+      - netfilter_wireguard_owned.stat.exists
+    fail_msg: "WireGuard was not deployed by Netfilter; refusing ownership-based removal."
+
+- name: Stop wg-portal Compose project
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/wg-portal
+    state: absent
+
+- name: Remove wg-portal application configuration
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/netfilter/wg-portal
+    - /var/lib/netfilter/wireguard/.netfilter-managed

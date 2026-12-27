@@ -1,0 +1,13 @@
+---
+netfilter_adguard_drift_policy: reconcile
+netfilter_adguard_image: "adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5"
+netfilter_adguard_admin_lan_cidrs:
+  - "192.168.1.0/24"
+netfilter_adguard_web_port: 3000
+netfilter_adguard_host_http_port: 8080
+netfilter_adguard_dns_rewrite_address: "{{ ansible_default_ipv4.address }}"
+netfilter_adguard_dns_rewrites:
+  - domain: cockpit.netfilter.local
+    answer: "{{ netfilter_adguard_dns_rewrite_address }}"
+  - domain: dns.netfilter.local
+    answer: "{{ netfilter_adguard_dns_rewrite_address }}"

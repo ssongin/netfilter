@@ -1,0 +1,4 @@
+---
+netfilter_cockpit_drift_policy: reconcile
+netfilter_cockpit_lan_cidrs:
+  - "192.168.1.0/24"

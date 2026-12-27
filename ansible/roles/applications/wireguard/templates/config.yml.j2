@@ -1,0 +1,25 @@
+core:
+  admin_user: "{{ netfilter_wg_portal_admin_user }}"
+  admin_password: "{{ netfilter_wg_portal_admin_password }}"
+  self_provisioning_allowed: false
+  import_existing: true
+  restore_state: true
+
+backend:
+  default: local
+
+advanced:
+  log_level: info
+  start_listen_port: {{ netfilter_wireguard_listen_port }}
+  start_cidr_v4: "{{ netfilter_wireguard_cidr }}"
+  use_ip_v6: false
+
+database:
+  type: sqlite
+  dsn: data/sqlite.db
+
+web:
+  listening_address: "127.0.0.1:{{ netfilter_wg_portal_web_port }}"
+  external_url: "{{ netfilter_wg_portal_external_url }}"
+  session_secret: "{{ netfilter_wg_portal_session_secret }}"
+  csrf_secret: "{{ netfilter_wg_portal_csrf_secret }}"
