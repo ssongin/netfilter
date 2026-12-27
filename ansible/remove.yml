@@ -1,0 +1,71 @@
+---
+- name: Remove selected Netfilter applications
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    netfilter_remove_confirm: false
+  tasks:
+    - name: Require explicit removal confirmation
+      ansible.builtin.assert:
+        that:
+          - netfilter_remove_confirm | bool
+          - netfilter_remove_applications | default([]) | length > 0
+        fail_msg: "Set netfilter_remove_confirm=true and netfilter_remove_applications explicitly."
+
+    - name: Reset application removal failures
+      ansible.builtin.set_fact:
+        netfilter_app_failures: []
+
+    - name: Remove AdGuard
+      when: "'adguard' in (netfilter_remove_applications | default([]))"
+      block:
+        - name: Run AdGuard removal
+          ansible.builtin.include_role:
+            name: applications/adguard
+            tasks_from: remove
+      rescue:
+        - name: Record AdGuard removal failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['adguard'] }}"
+
+    - name: Remove WireGuard
+      when: "'wireguard' in (netfilter_remove_applications | default([]))"
+      block:
+        - name: Run WireGuard removal
+          ansible.builtin.include_role:
+            name: applications/wireguard
+            tasks_from: remove
+      rescue:
+        - name: Record WireGuard removal failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['wireguard'] }}"
+
+    - name: Remove Cockpit
+      when: "'cockpit' in (netfilter_remove_applications | default([]))"
+      block:
+        - name: Run Cockpit removal
+          ansible.builtin.include_role:
+            name: applications/cockpit
+            tasks_from: remove
+      rescue:
+        - name: Record Cockpit removal failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['cockpit'] }}"
+
+    - name: Update remaining application firewall policy
+      ansible.builtin.include_role:
+        name: firewall
+      vars:
+        netfilter_applications: "{{ (netfilter_applications | default([])) | difference(netfilter_remove_applications | default([])) }}"
+
+    - name: Report application removal failures
+      ansible.builtin.debug:
+        msg: "Netfilter application removal failures: {{ netfilter_app_failures | join(', ') }}"
+      when: netfilter_app_failures | length > 0
+
+    - name: Fail run when application removal failed
+      ansible.builtin.assert:
+        that:
+          - netfilter_app_failures | length == 0
+        fail_msg: "Application removal failures: {{ netfilter_app_failures | join(', ') }}"

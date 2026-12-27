@@ -1,0 +1,9 @@
+---
+exclude_paths:
+  - .git/
+  - .github/
+offline: false
+skip_list:
+  - yaml[line-length]
+  - role-name
+  - var-naming

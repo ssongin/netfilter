@@ -1,0 +1,28 @@
+---
+- name: Read-only Netfilter preflight
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: Validate supported operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.os_family == "Debian"
+          - ansible_facts.architecture in ["x86_64", "aarch64"]
+        fail_msg: "Netfilter M2 supports Debian-family AMD64/ARM64 targets."
+
+    - name: Collect service and firewall manager state
+      ansible.builtin.service_facts:
+
+    - name: Check nftables command
+      ansible.builtin.command: nft --version
+      register: nft_version
+      changed_when: false
+      failed_when: false
+
+    - name: Report preflight state
+      ansible.builtin.debug:
+        msg:
+          distribution: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_release }}"
+          architecture: "{{ ansible_facts.architecture }}"
+          applications: "{{ netfilter_applications | default([]) }}"
+          nftables_available: "{{ nft_version.rc == 0 }}"

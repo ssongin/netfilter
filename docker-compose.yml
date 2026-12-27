@@ -1,0 +1,11 @@
+services:
+  controller:
+    image: netfilter-controller:m1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /workspace
+    environment:
+      ANSIBLE_CONFIG: /workspace/ansible/ansible.cfg
+    volumes:
+      - .:/workspace

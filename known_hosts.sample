@@ -1,0 +1,2 @@
+# Add the managed host's SSH host key here. Example:
+192.168.1.109 ssh-ed25519 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA

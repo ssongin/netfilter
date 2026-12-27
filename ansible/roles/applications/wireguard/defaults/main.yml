@@ -1,0 +1,10 @@
+---
+netfilter_wireguard_drift_policy: reconcile
+netfilter_wireguard_interface: wg0
+netfilter_wireguard_address: "10.42.0.1/24"
+netfilter_wireguard_cidr: "10.42.0.0/24"
+netfilter_wireguard_listen_port: 51820
+netfilter_wg_portal_image: "wgportal/wg-portal:v2.4.0@sha256:b5f636d4eb8c4fb5e5d37f53ac5d582fdc8cb100fa714758b16062a7b1708f5a"
+netfilter_wg_portal_web_port: 8888
+netfilter_wg_portal_admin_user: "admin@wgportal.local"
+netfilter_wg_portal_external_url: "https://vpn.netfilter.local"

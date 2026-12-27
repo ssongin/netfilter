@@ -1,0 +1,42 @@
+---
+- name: Bootstrap Netfilter SSH access
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    netfilter_user: netfilter
+  tasks:
+    - name: Validate bootstrap account
+      ansible.builtin.assert:
+        that:
+          - admin | default('') | length > 0
+          - ansible_public_key | default('') | length > 0
+          - ansible_facts.os_family == "Debian"
+
+    - name: Validate dedicated public key
+      ansible.builtin.assert:
+        that:
+          - ansible_public_key.startswith("ssh-")
+
+    - name: Create Netfilter account
+      ansible.builtin.user:
+        name: "{{ netfilter_user }}"
+        groups: sudo
+        append: true
+        shell: /bin/bash
+        create_home: true
+
+    - name: Install dedicated public key
+      ansible.posix.authorized_key:
+        user: "{{ netfilter_user }}"
+        key: "{{ ansible_public_key }}"
+        manage_dir: true
+
+    - name: Configure passwordless sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ netfilter_user }}"
+        content: "{{ netfilter_user }} ALL=(ALL) NOPASSWD: ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "visudo -cf %s"

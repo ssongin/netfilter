@@ -1,0 +1,40 @@
+---
+- name: Gather firewall manager state
+  ansible.builtin.service_facts:
+
+- name: Detect active conflicting firewall managers
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services["firewalld.service"] is not defined or ansible_facts.services["firewalld.service"].state != "running"
+      - ansible_facts.services["ufw.service"] is not defined or ansible_facts.services["ufw.service"].state != "running"
+    fail_msg: "firewalld or ufw is active. Stop and integrate it explicitly before enabling Netfilter nftables."
+
+- name: Install nftables
+  ansible.builtin.package:
+    name: nftables
+    state: present
+
+- name: Create Netfilter nftables configuration
+  ansible.builtin.template:
+    src: netfilter.nft.j2
+    dest: /etc/netfilter/netfilter.nft
+    owner: root
+    group: root
+    mode: "0600"
+  register: netfilter_nftables_config
+
+- name: Load Netfilter-owned nftables table
+  ansible.builtin.shell: |
+    nft list table inet netfilter >/dev/null 2>&1 && nft delete table inet netfilter
+    nft -f /etc/netfilter/netfilter.nft
+  changed_when: netfilter_nftables_config is changed
+
+- name: Append Netfilter include to nftables configuration
+  ansible.builtin.blockinfile:
+    path: /etc/nftables.conf
+    marker: "# {mark} NETFILTER MANAGED TABLE"
+    block: "include \"/etc/netfilter/netfilter.nft\""
+    create: true
+    owner: root
+    group: root
+    mode: "0600"

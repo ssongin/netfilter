@@ -1,0 +1,33 @@
+---
+- name: Check Cockpit Netfilter ownership
+  ansible.builtin.stat:
+    path: /var/lib/netfilter/cockpit/.netfilter-managed
+  register: netfilter_cockpit_owned
+
+- name: Refuse removal of an unmanaged Cockpit installation
+  ansible.builtin.assert:
+    that:
+      - netfilter_cockpit_owned.stat.exists
+    fail_msg: "Cockpit was not deployed by Netfilter; refusing ownership-based removal."
+
+- name: Stop and disable Cockpit socket
+  ansible.builtin.systemd:
+    name: cockpit.socket
+    enabled: false
+    state: stopped
+
+- name: Remove Netfilter-owned Cockpit socket override
+  ansible.builtin.file:
+    path: /etc/systemd/system/cockpit.socket.d/override.conf
+    state: absent
+
+- name: Reload systemd after Cockpit override removal
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Remove Netfilter-managed Cockpit packages
+  ansible.builtin.package:
+    name:
+      - cockpit
+      - sscg
+    state: absent

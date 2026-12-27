@@ -1,0 +1,22 @@
+---
+- name: Check AdGuard Netfilter ownership
+  ansible.builtin.stat:
+    path: /var/lib/netfilter/adguard/.netfilter-managed
+  register: netfilter_adguard_owned
+
+- name: Refuse removal of an unmanaged AdGuard installation
+  ansible.builtin.assert:
+    that:
+      - netfilter_adguard_owned.stat.exists
+    fail_msg: "AdGuard was not deployed by Netfilter; refusing ownership-based removal."
+
+- name: Stop AdGuard Compose project
+  community.docker.docker_compose_v2:
+    project_src: /opt/netfilter/adguard
+    state: absent
+  when: netfilter_adguard_owned.stat.exists
+
+- name: Remove Netfilter-owned AdGuard configuration
+  ansible.builtin.file:
+    path: /opt/netfilter/adguard
+    state: absent

@@ -1,0 +1,171 @@
+---
+- name: Back up selected Netfilter applications
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    netfilter_backup_repository: ""
+    netfilter_backup_repository_password: ""
+    netfilter_backup_applications:
+      - adguard
+      - wireguard
+      - cockpit
+  tasks:
+    - name: Validate backup configuration
+      ansible.builtin.assert:
+        that:
+          - netfilter_backup_repository | length > 0
+          - netfilter_backup_repository_password | length > 0
+          - netfilter_backup_applications | intersect(['adguard', 'wireguard', 'cockpit']) | length > 0
+      no_log: true
+
+    - name: Install Restic
+      ansible.builtin.package:
+        name: restic
+        state: present
+
+    - name: Create backup repository and password directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - "{{ netfilter_backup_repository | dirname }}"
+        - /etc/netfilter
+
+    - name: Install repository password file
+      ansible.builtin.copy:
+        dest: /etc/netfilter/restic-password
+        content: "{{ netfilter_backup_repository_password }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Check Restic repository
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - "{{ netfilter_backup_repository }}"
+          - --password-file
+          - /etc/netfilter/restic-password
+          - snapshots
+      register: netfilter_restic_check
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Initialize Restic repository
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - "{{ netfilter_backup_repository }}"
+          - --password-file
+          - /etc/netfilter/restic-password
+          - init
+      when: netfilter_restic_check.rc != 0
+      changed_when: true
+      no_log: true
+
+    - name: Reset application backup failures
+      ansible.builtin.set_fact:
+        netfilter_backup_failures: []
+
+    - name: Back up AdGuard
+      when: "'adguard' in netfilter_backup_applications"
+      block:
+        - name: Stop AdGuard for a consistent backup
+          community.docker.docker_compose_v2:
+            project_src: /opt/netfilter/adguard
+            state: stopped
+
+        - name: Back up AdGuard data and configuration
+          ansible.builtin.command:
+            argv:
+              - restic
+              - -r
+              - "{{ netfilter_backup_repository }}"
+              - --password-file
+              - /etc/netfilter/restic-password
+              - backup
+              - /var/lib/netfilter/adguard
+              - /opt/netfilter/adguard
+              - --tag
+              - adguard
+          changed_when: true
+          no_log: true
+      rescue:
+        - name: Record AdGuard backup failure
+          ansible.builtin.set_fact:
+            netfilter_backup_failures: "{{ netfilter_backup_failures + ['adguard'] }}"
+      always:
+        - name: Restart AdGuard after backup
+          community.docker.docker_compose_v2:
+            project_src: /opt/netfilter/adguard
+            state: present
+
+    - name: Back up WireGuard
+      when: "'wireguard' in netfilter_backup_applications"
+      block:
+        - name: Back up WireGuard data and configuration
+          ansible.builtin.command:
+            argv:
+              - restic
+              - -r
+              - "{{ netfilter_backup_repository }}"
+              - --password-file
+              - /etc/netfilter/restic-password
+              - backup
+              - /var/lib/netfilter/wireguard
+              - /etc/wireguard
+              - --tag
+              - wireguard
+          changed_when: true
+          no_log: true
+      rescue:
+        - name: Record WireGuard backup failure
+          ansible.builtin.set_fact:
+            netfilter_backup_failures: "{{ netfilter_backup_failures + ['wireguard'] }}"
+
+    - name: Back up Cockpit
+      when: "'cockpit' in netfilter_backup_applications"
+      block:
+        - name: Back up Cockpit data and configuration
+          ansible.builtin.command:
+            argv:
+              - restic
+              - -r
+              - "{{ netfilter_backup_repository }}"
+              - --password-file
+              - /etc/netfilter/restic-password
+              - backup
+              - /var/lib/netfilter/cockpit
+              - /etc/systemd/system/cockpit.socket.d
+              - --tag
+              - cockpit
+          changed_when: true
+          no_log: true
+      rescue:
+        - name: Record Cockpit backup failure
+          ansible.builtin.set_fact:
+            netfilter_backup_failures: "{{ netfilter_backup_failures + ['cockpit'] }}"
+
+    - name: Remove backup password file
+      ansible.builtin.file:
+        path: /etc/netfilter/restic-password
+        state: absent
+
+    - name: Report application backup failures
+      ansible.builtin.debug:
+        msg: "Netfilter application backup failures: {{ netfilter_backup_failures | join(', ') }}"
+      when: netfilter_backup_failures | length > 0
+
+    - name: Fail run when application backup failed
+      ansible.builtin.assert:
+        that:
+          - netfilter_backup_failures | length == 0
+        fail_msg: "Application backup failures: {{ netfilter_backup_failures | join(', ') }}"

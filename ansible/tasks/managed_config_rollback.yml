@@ -1,0 +1,39 @@
+---
+- name: Check managed configuration before replacement
+  ansible.builtin.stat:
+    path: "{{ netfilter_rollback_source }}"
+  register: netfilter_managed_config_stat
+
+- name: Create timestamped managed configuration rollback
+  when: netfilter_managed_config_stat.stat.exists
+  block:
+    - name: Create rollback application directory
+      ansible.builtin.file:
+        path: "{{ netfilter_rollback_root | default('/var/backups/netfilter/rollbacks') }}/{{ netfilter_rollback_app }}/{{ ansible_facts['date_time']['iso8601_basic_short'] }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Copy managed configuration rollback
+      ansible.builtin.copy:
+        src: "{{ netfilter_rollback_source }}"
+        dest: "{{ netfilter_rollback_root | default('/var/backups/netfilter/rollbacks') }}/{{ netfilter_rollback_app }}/{{ ansible_facts['date_time']['iso8601_basic_short'] }}/{{ netfilter_rollback_name }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Find managed configuration rollbacks
+      ansible.builtin.find:
+        paths: "{{ netfilter_rollback_root | default('/var/backups/netfilter/rollbacks') }}/{{ netfilter_rollback_app }}"
+        file_type: file
+        recurse: true
+      register: netfilter_rollback_files
+
+    - name: Remove expired managed configuration rollbacks
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ (netfilter_rollback_files.files | sort(attribute='mtime') | list)[: ((netfilter_rollback_files.matched | int) - (netfilter_rollback_retention | default(10) | int))] }}"
+      when: (netfilter_rollback_files.matched | int) > (netfilter_rollback_retention | default(10) | int)

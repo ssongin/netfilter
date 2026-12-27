@@ -1,0 +1,10 @@
+---
+netfilter_caddy_drift_policy: reconcile
+netfilter_caddy_image: "caddy:2.10.2"
+netfilter_caddy_domain: netfilter.local
+netfilter_caddy_cockpit_domain: "cockpit.{{ netfilter_caddy_domain }}"
+netfilter_caddy_adguard_domain: "dns.{{ netfilter_caddy_domain }}"
+netfilter_caddy_wireguard_domain: "vpn.{{ netfilter_caddy_domain }}"
+netfilter_caddy_cockpit_upstream: "https://127.0.0.1:9090"
+netfilter_caddy_adguard_upstream: "http://127.0.0.1:{{ netfilter_adguard_host_http_port | default(8080) }}"
+netfilter_caddy_wireguard_upstream: "http://127.0.0.1:8888"

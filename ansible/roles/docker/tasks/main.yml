@@ -1,0 +1,82 @@
+---
+- name: Infer Docker repository distribution
+  ansible.builtin.set_fact:
+    netfilter_docker_distribution_effective: >-
+      {{ netfilter_docker_distribution
+         if netfilter_docker_distribution | length > 0
+         else ('ubuntu' if ansible_facts.distribution == 'Ubuntu'
+               else 'debian') }}
+
+- name: Validate Docker repository pin
+  ansible.builtin.assert:
+    that:
+      - netfilter_docker_distribution_effective in netfilter_docker_pins
+      - netfilter_docker_codename in netfilter_docker_pins[netfilter_docker_distribution_effective]
+    fail_msg: "No pinned Docker packages are defined for {{ netfilter_docker_distribution_effective }} {{ netfilter_docker_codename }}."
+
+- name: Remove conflicting Docker packages
+  ansible.builtin.package:
+    name:
+      - docker.io
+      - docker-doc
+      - docker-compose
+      - podman-docker
+      - containerd
+      - runc
+    state: absent
+
+- name: Create Docker apt keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Install Debian repository Python support
+  ansible.builtin.package:
+    name: python3-debian
+    state: present
+  when: ansible_facts.os_family == "Debian"
+
+- name: Download Docker repository key
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/{{ netfilter_docker_distribution_effective }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+
+- name: Configure Docker repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types:
+      - deb
+    uris:
+      - "https://download.docker.com/linux/{{ netfilter_docker_distribution_effective }}"
+    suites:
+      - "{{ netfilter_docker_codename }}"
+    components:
+      - stable
+    signed_by: /etc/apt/keyrings/docker.asc
+    architectures:
+      - "{{ 'arm64' if ansible_facts.architecture == 'aarch64' else 'amd64' }}"
+    enabled: true
+    install_python_debian: true
+
+- name: Refresh apt package metadata
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Install pinned Docker packages
+  ansible.builtin.apt:
+    name:
+      - "containerd.io={{ netfilter_docker_pins[netfilter_docker_distribution_effective][netfilter_docker_codename].containerd }}"
+      - "docker-ce-cli={{ netfilter_docker_pins[netfilter_docker_distribution_effective][netfilter_docker_codename].docker_ce_cli }}"
+      - "docker-ce={{ netfilter_docker_pins[netfilter_docker_distribution_effective][netfilter_docker_codename].docker_ce }}"
+      - "docker-buildx-plugin={{ netfilter_docker_pins[netfilter_docker_distribution_effective][netfilter_docker_codename].buildx }}"
+      - "docker-compose-plugin={{ netfilter_docker_pins[netfilter_docker_distribution_effective][netfilter_docker_codename].compose }}"
+    state: present
+    allow_downgrade: true
+
+- name: Enable Docker
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started

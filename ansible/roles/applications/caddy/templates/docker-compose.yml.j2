@@ -1,0 +1,10 @@
+services:
+  caddy:
+    image: "{{ netfilter_caddy_image }}"
+    container_name: netfilter-caddy
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /opt/netfilter/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /var/lib/netfilter/caddy/data:/data
+      - /var/lib/netfilter/caddy/config:/config

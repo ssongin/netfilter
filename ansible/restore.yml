@@ -1,0 +1,95 @@
+---
+- name: Restore a Netfilter backup
+  hosts: all
+  gather_facts: true
+  become: true
+  vars:
+    netfilter_restore_confirm: false
+    netfilter_restore_overwrite_confirm: false
+    netfilter_backup_repository: ""
+    netfilter_backup_repository_password: ""
+    netfilter_restore_applications: []
+  tasks:
+    - name: Require explicit restore and overwrite confirmation
+      ansible.builtin.assert:
+        that:
+          - netfilter_restore_confirm | bool
+          - netfilter_restore_overwrite_confirm | bool
+          - netfilter_restore_applications | intersect(['adguard', 'wireguard', 'cockpit']) | length > 0
+          - netfilter_restore_applications | length == (netfilter_restore_applications | intersect(['adguard', 'wireguard', 'cockpit']) | length)
+          - netfilter_backup_repository | length > 0
+          - netfilter_backup_repository_password | length > 0
+        fail_msg: "Set restore confirmation, overwrite confirmation, repository settings and an explicit supported application scope."
+      no_log: true
+
+    - name: Install Restic
+      ansible.builtin.package:
+        name: restic
+        state: present
+
+    - name: Install repository password file
+      ansible.builtin.copy:
+        dest: /etc/netfilter/restic-password
+        content: "{{ netfilter_backup_repository_password }}"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Create restore staging directory
+      ansible.builtin.file:
+        path: "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Restore latest snapshot to staging
+      ansible.builtin.command:
+        argv:
+          - restic
+          - -r
+          - "{{ netfilter_backup_repository }}"
+          - --password-file
+          - /etc/netfilter/restic-password
+          - restore
+          - latest
+          - --target
+          - "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}"
+      changed_when: true
+      no_log: true
+
+    - name: Restore AdGuard scoped paths
+      when: "'adguard' in netfilter_restore_applications"
+      ansible.builtin.shell: |
+        set -eu
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/var/lib/netfilter/adguard/." /var/lib/netfilter/adguard/
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/opt/netfilter/adguard/." /opt/netfilter/adguard/
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Restore WireGuard scoped paths
+      when: "'wireguard' in netfilter_restore_applications"
+      ansible.builtin.shell: |
+        set -eu
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/var/lib/netfilter/wireguard/." /var/lib/netfilter/wireguard/
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/etc/wireguard/." /etc/wireguard/
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Restore Cockpit scoped paths
+      when: "'cockpit' in netfilter_restore_applications"
+      ansible.builtin.shell: |
+        set -eu
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/var/lib/netfilter/cockpit/." /var/lib/netfilter/cockpit/
+        cp -a "/var/lib/netfilter/restores/{{ ansible_date_time.iso8601_basic_short }}/etc/systemd/system/cockpit.socket.d/." /etc/systemd/system/cockpit.socket.d/
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Remove restore password file
+      ansible.builtin.file:
+        path: /etc/netfilter/restic-password
+        state: absent

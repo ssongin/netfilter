@@ -1,0 +1,18 @@
+[Interface]
+Address = {{ netfilter_wireguard_address }}
+ListenPort = {{ netfilter_wireguard_listen_port }}
+PrivateKey = {{ netfilter_wireguard_private_key }}
+{% if netfilter_wireguard_forwarding %}
+PostUp = sysctl -w net.ipv4.ip_forward=1
+PostDown = sysctl -w net.ipv4.ip_forward=0
+{% endif %}
+
+{% for peer in netfilter_wireguard_peers %}
+[Peer]
+PublicKey = {{ peer.public_key }}
+AllowedIPs = {{ peer.allowed_ips }}
+{% if peer.preshared_key is defined %}
+PresharedKey = {{ peer.preshared_key }}
+{% endif %}
+
+{% endfor %}

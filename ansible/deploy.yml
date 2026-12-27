@@ -1,0 +1,103 @@
+---
+- name: Deploy selected Netfilter applications
+  hosts: all
+  gather_facts: true
+  become: true
+  vars_files:
+    - applications.yml
+  tasks:
+    - name: Reset application deployment failures
+      ansible.builtin.set_fact:
+        netfilter_app_failures: []
+
+    - name: Check Docker dependency for Docker applications
+      ansible.builtin.command: docker info
+      when: netfilter_applications | default([]) | intersect(['adguard', 'caddy', 'wireguard']) | length > 0
+      changed_when: false
+      failed_when: false
+      register: netfilter_adguard_docker_check
+
+    - name: Record unavailable AdGuard Docker dependency
+      ansible.builtin.set_fact:
+        netfilter_app_failures: "{{ netfilter_app_failures + ['adguard'] }}"
+      when:
+        - "'adguard' in (netfilter_applications | default([]))"
+        - netfilter_adguard_docker_check.rc != 0
+
+    - name: Report skipped AdGuard deployment
+      ansible.builtin.debug:
+        msg: "AdGuard deployment skipped because the Docker dependency is unavailable."
+      when:
+        - "'adguard' in (netfilter_applications | default([]))"
+        - netfilter_adguard_docker_check.rc != 0
+
+    - name: Deploy AdGuard Home
+      when:
+        - "'adguard' in (netfilter_applications | default([]))"
+        - "'docker' in (adguard.dependencies | default([]))"
+        - netfilter_adguard_docker_check.rc == 0
+      block:
+        - name: Run AdGuard role
+          ansible.builtin.include_role:
+            name: applications/adguard
+      rescue:
+        - name: Record AdGuard deployment failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['adguard'] }}"
+
+    - name: Deploy WireGuard
+      when:
+        - "'wireguard' in (netfilter_applications | default([]))"
+        - netfilter_adguard_docker_check.rc == 0
+      block:
+        - name: Run WireGuard role
+          ansible.builtin.include_role:
+            name: applications/wireguard
+      rescue:
+        - name: Record WireGuard deployment failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['wireguard'] }}"
+
+    - name: Deploy Cockpit
+      when: "'cockpit' in (netfilter_applications | default([]))"
+      block:
+        - name: Run Cockpit role
+          ansible.builtin.include_role:
+            name: applications/cockpit
+      rescue:
+        - name: Record Cockpit deployment failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['cockpit'] }}"
+
+    - name: Deploy Caddy
+      when:
+        - "'caddy' in (netfilter_applications | default([]))"
+        - "'adguard' in (netfilter_applications | default([]))"
+        - "'cockpit' in (netfilter_applications | default([]))"
+        - netfilter_adguard_docker_check.rc == 0
+      block:
+        - name: Run Caddy role
+          ansible.builtin.include_role:
+            name: applications/caddy
+      rescue:
+        - name: Record Caddy deployment failure
+          ansible.builtin.set_fact:
+            netfilter_app_failures: "{{ netfilter_app_failures + ['caddy'] }}"
+
+    - name: Record Caddy dependency failure
+      ansible.builtin.set_fact:
+        netfilter_app_failures: "{{ netfilter_app_failures + ['caddy'] }}"
+      when:
+        - "'caddy' in (netfilter_applications | default([]))"
+        - "'adguard' not in (netfilter_applications | default([])) or 'cockpit' not in (netfilter_applications | default([]))"
+
+    - name: Report application deployment failures
+      ansible.builtin.debug:
+        msg: "Netfilter application deployment failures: {{ netfilter_app_failures | join(', ') }}"
+      when: netfilter_app_failures | length > 0
+
+    - name: Fail run when application deployment failed
+      ansible.builtin.assert:
+        that:
+          - netfilter_app_failures | length == 0
+        fail_msg: "Application deployment failures: {{ netfilter_app_failures | join(', ') }}"
