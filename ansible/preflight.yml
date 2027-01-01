@@ -19,6 +19,70 @@
       changed_when: false
       failed_when: false
 
+    - name: Select WireGuard outbound interface for preflight
+      ansible.builtin.set_fact:
+        netfilter_preflight_wireguard_out_interface: "{{ netfilter_wireguard_out_interface | default(ansible_facts.default_ipv4.interface | default(''), true) }}"
+
+    - name: Check IPv4 forwarding
+      ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+      register: netfilter_preflight_ip_forward
+      changed_when: false
+      failed_when: false
+
+    - name: Check WireGuard forward rule
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -C
+          - DOCKER-USER
+          - -i
+          - "{{ netfilter_wireguard_interface | default('wg0') }}"
+          - -o
+          - "{{ netfilter_preflight_wireguard_out_interface }}"
+          - -j
+          - ACCEPT
+      register: netfilter_preflight_wireguard_forward
+      changed_when: false
+      failed_when: false
+
+    - name: Check WireGuard return rule
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -C
+          - DOCKER-USER
+          - -i
+          - "{{ netfilter_preflight_wireguard_out_interface }}"
+          - -o
+          - "{{ netfilter_wireguard_interface | default('wg0') }}"
+          - -m
+          - conntrack
+          - --ctstate
+          - ESTABLISHED,RELATED
+          - -j
+          - ACCEPT
+      register: netfilter_preflight_wireguard_return
+      changed_when: false
+      failed_when: false
+
+    - name: Check WireGuard MASQUERADE rule
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -t
+          - nat
+          - -C
+          - POSTROUTING
+          - -s
+          - "{{ netfilter_wireguard_cidr | default('10.42.0.0/24') }}"
+          - -o
+          - "{{ netfilter_preflight_wireguard_out_interface }}"
+          - -j
+          - MASQUERADE
+      register: netfilter_preflight_wireguard_nat
+      changed_when: false
+      failed_when: false
+
     - name: Report preflight state
       ansible.builtin.debug:
         msg:
@@ -26,3 +90,8 @@
           architecture: "{{ ansible_facts.architecture }}"
           applications: "{{ netfilter_applications | default([]) }}"
           nftables_available: "{{ nft_version.rc == 0 }}"
+          ipv4_forwarding: "{{ netfilter_preflight_ip_forward.stdout | default('unknown') }}"
+          wireguard_out_interface: "{{ netfilter_preflight_wireguard_out_interface }}"
+          wireguard_forward_rule_present: "{{ netfilter_preflight_wireguard_forward.rc == 0 }}"
+          wireguard_return_rule_present: "{{ netfilter_preflight_wireguard_return.rc == 0 }}"
+          wireguard_masquerade_rule_present: "{{ netfilter_preflight_wireguard_nat.rc == 0 }}"

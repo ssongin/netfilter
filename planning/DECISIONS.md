@@ -94,3 +94,10 @@ This file summarizes confirmed decisions. It is authoritative unless a later, ex
 67. No Node Exporter, VictoriaMetrics, Prometheus agents, Grafana, Vector, Fluent Bit or monitoring server in MVP.
 68. Application adoption workflow, wizard, automated schema migration framework, remote backup and scheduled backup are future scope.
 69. Rocky Linux/Fedora and 32-bit ARM are future support targets.
+
+## WireGuard forwarding
+
+70. WireGuard deployment enables persistent IPv4 forwarding and manages persistent iptables-nft forwarding/MASQUERADE rules for the selected WireGuard CIDR.
+71. The default outbound interface is detected from the target's default IPv4 route; `netfilter_wireguard_out_interface` can override it.
+72. M3 uses simple MASQUERADE for the WireGuard CIDR so LAN access works without a static route. LAN servers see the target host's LAN address.
+73. IPv6 forwarding/NAT and a static-route/NAT-exclusion topology are deferred.

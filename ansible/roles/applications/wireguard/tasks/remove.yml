@@ -10,6 +10,88 @@
       - netfilter_wireguard_owned.stat.exists
     fail_msg: "WireGuard was not deployed by Netfilter; refusing ownership-based removal."
 
+- name: Select WireGuard outbound interface for removal
+  ansible.builtin.set_fact:
+    netfilter_wireguard_selected_out_interface: "{{ netfilter_wireguard_out_interface | default(ansible_facts.default_ipv4.interface | default(''), true) }}"
+
+- name: Remove WireGuard forwarding rules
+  ansible.builtin.command:
+    argv:
+      - iptables
+      - -D
+      - DOCKER-USER
+      - -i
+      - "{{ item.interface_in }}"
+      - -o
+      - "{{ item.interface_out }}"
+      - -j
+      - ACCEPT
+  loop:
+    - interface_in: "{{ netfilter_wireguard_interface }}"
+      interface_out: "{{ netfilter_wireguard_selected_out_interface }}"
+    - interface_in: "{{ netfilter_wireguard_selected_out_interface }}"
+      interface_out: "{{ netfilter_wireguard_interface }}"
+  register: netfilter_wireguard_forward_rule_remove
+  changed_when: netfilter_wireguard_forward_rule_remove.rc == 0
+  failed_when:
+    - netfilter_wireguard_forward_rule_remove.rc != 0
+    - netfilter_wireguard_forward_rule_remove.rc != 1
+
+- name: Remove WireGuard established/related return rule
+  ansible.builtin.command:
+    argv:
+      - iptables
+      - -D
+      - DOCKER-USER
+      - -i
+      - "{{ netfilter_wireguard_selected_out_interface }}"
+      - -o
+      - "{{ netfilter_wireguard_interface }}"
+      - -m
+      - conntrack
+      - --ctstate
+      - ESTABLISHED,RELATED
+      - -j
+      - ACCEPT
+  register: netfilter_wireguard_return_rule_remove
+  changed_when: netfilter_wireguard_return_rule_remove.rc == 0
+  failed_when:
+    - netfilter_wireguard_return_rule_remove.rc != 0
+    - netfilter_wireguard_return_rule_remove.rc != 1
+
+- name: Remove WireGuard MASQUERADE rule
+  ansible.builtin.command:
+    argv:
+      - iptables
+      - -t
+      - nat
+      - -D
+      - POSTROUTING
+      - -s
+      - "{{ netfilter_wireguard_cidr }}"
+      - -o
+      - "{{ netfilter_wireguard_selected_out_interface }}"
+      - -j
+      - MASQUERADE
+  register: netfilter_wireguard_nat_rule_remove
+  changed_when: netfilter_wireguard_nat_rule_remove.rc == 0
+  failed_when:
+    - netfilter_wireguard_nat_rule_remove.rc != 0
+    - netfilter_wireguard_nat_rule_remove.rc != 1
+
+- name: Remove WireGuard forwarding persistence
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/docker.service.d/netfilter-wireguard.conf
+    - /usr/local/sbin/netfilter-wireguard-rules
+    - /etc/sysctl.d/99-netfilter-wireguard.conf
+
+- name: Reload systemd after WireGuard persistence removal
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 - name: Stop wg-portal Compose project
   community.docker.docker_compose_v2:
     project_src: /opt/netfilter/wg-portal
