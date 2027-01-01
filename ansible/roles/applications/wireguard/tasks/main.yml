@@ -13,6 +13,19 @@
     fail_msg: "wg-portal requires Vault variables netfilter_wg_portal_admin_password, netfilter_wg_portal_session_secret and netfilter_wg_portal_csrf_secret."
   no_log: true
 
+- name: Select WireGuard outbound interface
+  ansible.builtin.set_fact:
+    netfilter_wireguard_selected_out_interface: "{{ netfilter_wireguard_out_interface | default(ansible_facts.default_ipv4.interface | default(''), true) }}"
+
+- name: Validate WireGuard forwarding configuration
+  ansible.builtin.assert:
+    that:
+      - netfilter_wireguard_selected_out_interface | length > 0
+      - netfilter_wireguard_interface | length > 0
+      - netfilter_wireguard_cidr | length > 0
+      - netfilter_wireguard_forwarding | bool
+    fail_msg: "WireGuard forwarding requires a detected or explicit outbound interface, a WireGuard interface and CIDR."
+
 - name: Stop native wg-quick deployment before portal migration
   ansible.builtin.systemd:
     name: "wg-quick@{{ netfilter_wireguard_interface }}"
@@ -56,6 +69,59 @@
     owner: root
     group: root
     mode: "0600"
+
+- name: Create Netfilter WireGuard forwarding directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/sysctl.d
+    - /etc/systemd/system/docker.service.d
+    - /usr/local/sbin
+
+- name: Configure persistent IPv4 forwarding
+  ansible.builtin.template:
+    src: sysctl-wireguard.conf.j2
+    dest: /etc/sysctl.d/99-netfilter-wireguard.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: netfilter_wireguard_sysctl
+
+- name: Enable IPv4 forwarding immediately
+  ansible.builtin.command: sysctl -w net.ipv4.ip_forward=1
+  changed_when: false
+
+- name: Install WireGuard firewall and NAT script
+  ansible.builtin.template:
+    src: wireguard-rules.sh.j2
+    dest: /usr/local/sbin/netfilter-wireguard-rules
+    owner: root
+    group: root
+    mode: "0750"
+  register: netfilter_wireguard_rules_script
+
+- name: Configure Docker to apply WireGuard rules after start
+  ansible.builtin.template:
+    src: docker-wireguard.conf.j2
+    dest: /etc/systemd/system/docker.service.d/netfilter-wireguard.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: netfilter_wireguard_docker_dropin
+
+- name: Reload systemd after Docker drop-in change
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: netfilter_wireguard_docker_dropin is changed
+
+- name: Apply WireGuard firewall and NAT rules
+  ansible.builtin.command: /usr/local/sbin/netfilter-wireguard-rules
+  register: netfilter_wireguard_rules_apply
+  changed_when: "'changed' in netfilter_wireguard_rules_apply.stdout"
 
 - name: Deploy wg-portal Compose project
   community.docker.docker_compose_v2:

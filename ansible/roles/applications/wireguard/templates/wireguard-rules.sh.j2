@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+
+IN={{ netfilter_wireguard_interface | quote }}
+OUT={{ netfilter_wireguard_selected_out_interface | quote }}
+CIDR={{ netfilter_wireguard_cidr | quote }}
+changed=0
+
+if ! iptables -L DOCKER-USER >/dev/null 2>&1; then
+    echo "DOCKER-USER chain is unavailable" >&2
+    exit 1
+fi
+
+if ! iptables -C DOCKER-USER -i "$IN" -o "$OUT" -j ACCEPT >/dev/null 2>&1; then
+    iptables -I DOCKER-USER 1 -i "$IN" -o "$OUT" -j ACCEPT
+    changed=1
+fi
+
+if ! iptables -C DOCKER-USER -i "$OUT" -o "$IN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT >/dev/null 2>&1; then
+    iptables -I DOCKER-USER 1 -i "$OUT" -o "$IN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    changed=1
+fi
+
+if ! iptables -t nat -C POSTROUTING -s "$CIDR" -o "$OUT" -j MASQUERADE >/dev/null 2>&1; then
+    iptables -t nat -A POSTROUTING -s "$CIDR" -o "$OUT" -j MASQUERADE
+    changed=1
+fi
+
+if [ "$changed" -eq 1 ]; then
+    echo changed
+fi
